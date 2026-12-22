@@ -1,0 +1,299 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:study_habit_app/config/date_utils.dart';
+import 'package:study_habit_app/models/course.dart';
+import 'package:study_habit_app/models/deliverable.dart';
+import 'package:study_habit_app/models/habit.dart';
+import 'package:study_habit_app/models/habit_log.dart';
+import 'package:study_habit_app/models/pomodoro_session.dart';
+
+/// Servicio centralizado para autenticación y operaciones CRUD en Supabase.
+class SupabaseService {
+  SupabaseService({SupabaseClient? client}) : _overrideClient = client;
+
+  final SupabaseClient? _overrideClient;
+
+  SupabaseClient get _client => _overrideClient ?? Supabase.instance.client;
+
+  User? get currentUser => _client.auth.currentUser;
+
+  Stream<AuthState> get authStateChanges => _client.auth.onAuthStateChange;
+
+  String get _requireUserId {
+    final user = currentUser;
+    if (user == null) {
+      throw StateError('No hay una sesión activa en Supabase.');
+    }
+    return user.id;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Autenticación
+  // ---------------------------------------------------------------------------
+
+  Future<AuthResponse> signInWithEmail({
+    required String email,
+    required String password,
+  }) {
+    return _client.auth.signInWithPassword(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
+  Future<AuthResponse> signUpWithEmail({
+    required String email,
+    required String password,
+  }) {
+    return _client.auth.signUp(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
+  Future<void> signOut() => _client.auth.signOut();
+
+  // ---------------------------------------------------------------------------
+  // Cursos
+  // ---------------------------------------------------------------------------
+
+  Future<List<Course>> fetchCourses() async {
+    final userId = _requireUserId;
+    final rows = await _client
+        .from('courses')
+        .select()
+        .eq('user_id', userId)
+        .order('created_at', ascending: true);
+    return (rows as List<dynamic>)
+        .map((row) => Course.fromMap(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<Course> createCourse({
+    required String name,
+    required String colorHex,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('courses')
+        .insert({
+          'user_id': userId,
+          'name': name.trim(),
+          'color_hex': colorHex,
+        })
+        .select()
+        .single();
+    return Course.fromMap(row);
+  }
+
+  Future<Course> updateCourse(Course course) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('courses')
+        .update(course.toUpdateMap())
+        .eq('id', course.id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+    return Course.fromMap(row);
+  }
+
+  Future<void> deleteCourse(String courseId) async {
+    final userId = _requireUserId;
+    await _client
+        .from('courses')
+        .delete()
+        .eq('id', courseId)
+        .eq('user_id', userId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Entregables
+  // ---------------------------------------------------------------------------
+
+  Future<List<Deliverable>> fetchDeliverables() async {
+    final userId = _requireUserId;
+    final rows = await _client
+        .from('deliverables')
+        .select()
+        .eq('user_id', userId)
+        .order('due_date', ascending: true)
+        .order('created_at', ascending: true);
+    return (rows as List<dynamic>)
+        .map((row) => Deliverable.fromMap(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<Deliverable> createDeliverable({
+    required String courseId,
+    required String title,
+    required String description,
+    required DateTime dueDate,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('deliverables')
+        .insert({
+          'user_id': userId,
+          'course_id': courseId,
+          'title': title.trim(),
+          'description': description.trim(),
+          'due_date': AppDateUtils.toIsoDate(dueDate),
+          'is_completed': false,
+        })
+        .select()
+        .single();
+    return Deliverable.fromMap(row);
+  }
+
+  Future<Deliverable> updateDeliverable(Deliverable deliverable) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('deliverables')
+        .update(deliverable.toUpdateMap())
+        .eq('id', deliverable.id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+    return Deliverable.fromMap(row);
+  }
+
+  Future<void> deleteDeliverable(String deliverableId) async {
+    final userId = _requireUserId;
+    await _client
+        .from('deliverables')
+        .delete()
+        .eq('id', deliverableId)
+        .eq('user_id', userId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hábitos y registros diarios
+  // ---------------------------------------------------------------------------
+
+  Future<List<Habit>> fetchHabits() async {
+    final userId = _requireUserId;
+    final rows = await _client
+        .from('habits')
+        .select()
+        .eq('user_id', userId)
+        .order('created_at', ascending: true);
+    return (rows as List<dynamic>)
+        .map((row) => Habit.fromMap(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<Habit> createHabit({
+    required String name,
+    required String colorHex,
+    required int targetCount,
+    required String unit,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('habits')
+        .insert({
+          'user_id': userId,
+          'name': name.trim(),
+          'color_hex': colorHex,
+          'target_count': targetCount,
+          'unit': unit.trim().isEmpty ? 'veces' : unit.trim(),
+        })
+        .select()
+        .single();
+    return Habit.fromMap(row);
+  }
+
+  Future<Habit> updateHabit(Habit habit) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('habits')
+        .update(habit.toUpdateMap())
+        .eq('id', habit.id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+    return Habit.fromMap(row);
+  }
+
+  Future<void> deleteHabit(String habitId) async {
+    final userId = _requireUserId;
+    await _client
+        .from('habits')
+        .delete()
+        .eq('id', habitId)
+        .eq('user_id', userId);
+  }
+
+  Future<List<HabitLog>> fetchHabitLogs({DateTime? since}) async {
+    final userId = _requireUserId;
+    var query = _client.from('habit_logs').select().eq('user_id', userId);
+    if (since != null) {
+      query = query.gte('log_date', AppDateUtils.toIsoDate(since));
+    }
+    final rows = await query.order('log_date', ascending: false);
+    return (rows as List<dynamic>)
+        .map((row) => HabitLog.fromMap(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<HabitLog> upsertHabitLog({
+    required String habitId,
+    required DateTime logDate,
+    required int currentCount,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('habit_logs')
+        .upsert(
+          {
+            'user_id': userId,
+            'habit_id': habitId,
+            'log_date': AppDateUtils.toIsoDate(logDate),
+            'current_count': currentCount < 0 ? 0 : currentCount,
+          },
+          onConflict: 'habit_id,log_date',
+        )
+        .select()
+        .single();
+    return HabitLog.fromMap(row);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sesiones Pomodoro
+  // ---------------------------------------------------------------------------
+
+  Future<List<PomodoroSession>> fetchPomodoroSessions({DateTime? since}) async {
+    final userId = _requireUserId;
+    var query =
+        _client.from('pomodoro_sessions').select().eq('user_id', userId);
+    if (since != null) {
+      query = query.gte('completed_at', since.toUtc().toIso8601String());
+    }
+    final rows = await query.order('completed_at', ascending: false);
+    return (rows as List<dynamic>)
+        .map((row) => PomodoroSession.fromMap(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<PomodoroSession> createPomodoroSession({
+    required int durationMinutes,
+    String? courseId,
+    String? habitId,
+    DateTime? completedAt,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('pomodoro_sessions')
+        .insert({
+          'user_id': userId,
+          'duration_minutes': durationMinutes,
+          'course_id': courseId,
+          'habit_id': habitId,
+          'completed_at': (completedAt ?? DateTime.now()).toUtc().toIso8601String(),
+        })
+        .select()
+        .single();
+    return PomodoroSession.fromMap(row);
+  }
+}
