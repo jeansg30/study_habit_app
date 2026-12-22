@@ -104,6 +104,46 @@ class PomodoroProvider extends ChangeNotifier {
         .fold(0, (sum, s) => sum + s.durationMinutes);
   }
 
+  /// Cantidad de sesiones completadas esta semana (lunes a domingo).
+  int get weeklySessionsCount {
+    final now = DateTime.now();
+    final weekStart = AppDateUtils.startOfWeek(now);
+    final weekEnd = AppDateUtils.endOfWeek(now);
+
+    return _sessions.where((s) {
+      final date = AppDateUtils.dateOnly(s.completedAt);
+      return !date.isBefore(weekStart) && !date.isAfter(weekEnd);
+    }).length;
+  }
+
+  /// Tendencia diaria de minutos enfocados en los últimos [days] días.
+  /// Si [allowedCourseIds] no es nulo, solo cuenta sesiones vinculadas a esos cursos.
+  List<({DateTime date, int minutes})> dailyFocusTrend({
+    required int days,
+    Set<String>? allowedCourseIds,
+  }) {
+    final today = AppDateUtils.dateOnly(DateTime.now());
+    final byDate = <String, int>{};
+
+    for (final s in _sessions) {
+      if (allowedCourseIds != null) {
+        if (s.courseId == null || !allowedCourseIds.contains(s.courseId)) {
+          continue;
+        }
+      }
+      final key = AppDateUtils.toIsoDate(s.completedAt);
+      byDate[key] = (byDate[key] ?? 0) + s.durationMinutes;
+    }
+
+    final result = <({DateTime date, int minutes})>[];
+    for (var offset = days - 1; offset >= 0; offset--) {
+      final day = today.subtract(Duration(days: offset));
+      final key = AppDateUtils.toIsoDate(day);
+      result.add((date: day, minutes: byDate[key] ?? 0));
+    }
+    return result;
+  }
+
   Future<void> loadSessions() async {
     _isLoading = true;
     _errorMessage = null;

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'package:study_habit_app/providers/auth_provider.dart';
 import 'package:study_habit_app/providers/theme_provider.dart';
+import 'package:study_habit_app/widgets/theme_picker_sheet.dart';
 
 /// Pantalla minimalista de inicio de sesión y registro con Supabase Auth.
 class AuthScreen extends StatefulWidget {
@@ -45,20 +46,18 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
-    final themeProvider = context.watch<ThemeProvider>();
+    final themeLabel = context.select<ThemeProvider, String>(
+      (p) => p.selectedThemeLabel,
+    );
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         actions: [
           IconButton(
-            tooltip: 'Cambiar tema',
-            onPressed: themeProvider.cycleThemeMode,
-            icon: Icon(switch (themeProvider.themeMode) {
-              ThemeMode.system => Icons.brightness_auto_outlined,
-              ThemeMode.light => Icons.light_mode_outlined,
-              ThemeMode.dark => Icons.dark_mode_outlined,
-            }),
+            tooltip: 'Temas de apariencia ($themeLabel)',
+            onPressed: () => ThemePickerSheet.show(context),
+            icon: const Icon(Icons.palette_outlined),
           ),
           const SizedBox(width: 8),
         ],

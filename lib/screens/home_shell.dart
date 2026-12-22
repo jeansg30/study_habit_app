@@ -10,6 +10,7 @@ import 'package:study_habit_app/screens/courses_calendar_screen.dart';
 import 'package:study_habit_app/screens/dashboard_screen.dart';
 import 'package:study_habit_app/screens/habits_screen.dart';
 import 'package:study_habit_app/screens/pomodoro_screen.dart';
+import 'package:study_habit_app/widgets/theme_picker_sheet.dart';
 
 /// Contenedor principal con navegación adaptativa:
 /// - Pantallas anchas (macOS): NavigationRail lateral fijo.
@@ -72,17 +73,13 @@ class _HomeShellState extends State<HomeShell> {
     await context.read<AuthProvider>().signOut();
   }
 
-  IconData _themeIcon(ThemeMode mode) => switch (mode) {
-        ThemeMode.system => Icons.brightness_auto_outlined,
-        ThemeMode.light => Icons.light_mode_outlined,
-        ThemeMode.dark => Icons.dark_mode_outlined,
-      };
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final themeProvider = context.watch<ThemeProvider>();
     final pomodoro = context.watch<PomodoroProvider>();
+    final themeLabel = context.select<ThemeProvider, String>(
+      (p) => p.selectedThemeLabel,
+    );
     final isLoadingAny = context.select<CourseProvider, bool>(
           (p) => p.isLoading,
         ) ||
@@ -154,9 +151,9 @@ class _HomeShellState extends State<HomeShell> {
                                   : const Icon(Icons.sync_rounded),
                             ),
                             IconButton(
-                              tooltip: 'Cambiar tema',
-                              onPressed: themeProvider.cycleThemeMode,
-                              icon: Icon(_themeIcon(themeProvider.themeMode)),
+                              tooltip: 'Temas de apariencia ($themeLabel)',
+                              onPressed: () => ThemePickerSheet.show(context),
+                              icon: const Icon(Icons.palette_outlined),
                             ),
                             IconButton(
                               tooltip: 'Cerrar sesión',
@@ -206,9 +203,9 @@ class _HomeShellState extends State<HomeShell> {
                     : const Icon(Icons.sync_rounded),
               ),
               IconButton(
-                tooltip: 'Cambiar tema',
-                onPressed: themeProvider.cycleThemeMode,
-                icon: Icon(_themeIcon(themeProvider.themeMode)),
+                tooltip: 'Temas de apariencia ($themeLabel)',
+                onPressed: () => ThemePickerSheet.show(context),
+                icon: const Icon(Icons.palette_outlined),
               ),
               IconButton(
                 tooltip: 'Cerrar sesión',

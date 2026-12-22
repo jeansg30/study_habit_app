@@ -2,9 +2,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:study_habit_app/config/date_utils.dart';
 import 'package:study_habit_app/models/course.dart';
+import 'package:study_habit_app/models/course_rubric.dart';
 import 'package:study_habit_app/models/deliverable.dart';
 import 'package:study_habit_app/models/habit.dart';
 import 'package:study_habit_app/models/habit_log.dart';
+import 'package:study_habit_app/models/institution.dart';
 import 'package:study_habit_app/models/pomodoro_session.dart';
 
 /// Servicio centralizado para autenticación y operaciones CRUD en Supabase.
@@ -54,6 +56,68 @@ class SupabaseService {
   Future<void> signOut() => _client.auth.signOut();
 
   // ---------------------------------------------------------------------------
+  // Instituciones educativas
+  // ---------------------------------------------------------------------------
+
+  Future<List<Institution>> fetchInstitutions() async {
+    final userId = _requireUserId;
+    final rows = await _client
+        .from('institutions')
+        .select()
+        .eq('user_id', userId)
+        .order('created_at', ascending: true);
+    return (rows as List<dynamic>)
+        .map((row) => Institution.fromMap(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<Institution> createInstitution({
+    required String name,
+    required String shortName,
+    required String termLabel,
+    required String colorHex,
+    required double maxGrade,
+    required double minPassingGrade,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('institutions')
+        .insert({
+          'user_id': userId,
+          'name': name.trim(),
+          'short_name': shortName.trim(),
+          'term_label': termLabel.trim(),
+          'color_hex': colorHex,
+          'max_grade': maxGrade,
+          'min_passing_grade': minPassingGrade,
+        })
+        .select()
+        .single();
+    return Institution.fromMap(row);
+  }
+
+  Future<Institution> updateInstitution(Institution institution) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('institutions')
+        .update(institution.toUpdateMap())
+        .eq('id', institution.id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+    return Institution.fromMap(row);
+  }
+
+  Future<void> deleteInstitution(String institutionId) async {
+    final userId = _requireUserId;
+    await _client
+        .from('institutions')
+        .delete()
+        .eq('id', institutionId)
+        .eq('user_id', userId);
+  }
+
+  // ---------------------------------------------------------------------------
   // Cursos
   // ---------------------------------------------------------------------------
 
@@ -72,14 +136,20 @@ class SupabaseService {
   Future<Course> createCourse({
     required String name,
     required String colorHex,
+    String? institutionId,
+    double maxGrade = 100.0,
+    double minPassingGrade = 70.0,
   }) async {
     final userId = _requireUserId;
     final row = await _client
         .from('courses')
         .insert({
           'user_id': userId,
+          'institution_id': institutionId,
           'name': name.trim(),
           'color_hex': colorHex,
+          'max_grade': maxGrade,
+          'min_passing_grade': minPassingGrade,
         })
         .select()
         .single();
@@ -108,6 +178,65 @@ class SupabaseService {
   }
 
   // ---------------------------------------------------------------------------
+  // Rubros de malla curricular (course_rubrics)
+  // ---------------------------------------------------------------------------
+
+  Future<List<CourseRubric>> fetchCourseRubrics() async {
+    final userId = _requireUserId;
+    final rows = await _client
+        .from('course_rubrics')
+        .select()
+        .eq('user_id', userId)
+        .order('sort_order', ascending: true)
+        .order('created_at', ascending: true);
+    return (rows as List<dynamic>)
+        .map((row) => CourseRubric.fromMap(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<CourseRubric> createCourseRubric({
+    required String courseId,
+    required String name,
+    required double weightPercent,
+    int sortOrder = 0,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('course_rubrics')
+        .insert({
+          'user_id': userId,
+          'course_id': courseId,
+          'name': name.trim(),
+          'weight_percent': weightPercent,
+          'sort_order': sortOrder,
+        })
+        .select()
+        .single();
+    return CourseRubric.fromMap(row);
+  }
+
+  Future<CourseRubric> updateCourseRubric(CourseRubric rubric) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('course_rubrics')
+        .update(rubric.toUpdateMap())
+        .eq('id', rubric.id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+    return CourseRubric.fromMap(row);
+  }
+
+  Future<void> deleteCourseRubric(String rubricId) async {
+    final userId = _requireUserId;
+    await _client
+        .from('course_rubrics')
+        .delete()
+        .eq('id', rubricId)
+        .eq('user_id', userId);
+  }
+
+  // ---------------------------------------------------------------------------
   // Entregables
   // ---------------------------------------------------------------------------
 
@@ -126,9 +255,12 @@ class SupabaseService {
 
   Future<Deliverable> createDeliverable({
     required String courseId,
+    String? rubricId,
     required String title,
     required String description,
     required DateTime dueDate,
+    double? grade,
+    bool isCompleted = false,
   }) async {
     final userId = _requireUserId;
     final row = await _client
@@ -136,10 +268,12 @@ class SupabaseService {
         .insert({
           'user_id': userId,
           'course_id': courseId,
+          'rubric_id': rubricId,
           'title': title.trim(),
           'description': description.trim(),
           'due_date': AppDateUtils.toIsoDate(dueDate),
-          'is_completed': false,
+          'grade': grade,
+          'is_completed': isCompleted,
         })
         .select()
         .single();

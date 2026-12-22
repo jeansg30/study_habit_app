@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:study_habit_app/config/app_theme.dart';
 import 'package:study_habit_app/providers/auth_provider.dart';
 import 'package:study_habit_app/providers/course_provider.dart';
 import 'package:study_habit_app/providers/habit_provider.dart';
@@ -75,8 +74,8 @@ class StudyHabitApp extends StatelessWidget {
           return MaterialApp(
             title: 'Study & Habit',
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.light(),
-            darkTheme: AppTheme.dark(),
+            theme: themeProvider.lightTheme,
+            darkTheme: themeProvider.darkTheme,
             themeMode: themeProvider.themeMode,
             locale: const Locale('es'),
             supportedLocales: const [

@@ -1,24 +1,74 @@
 -- =============================================================================
--- Study & Habit App - Esquema de Base de Datos para Supabase (PostgreSQL)
+-- Study & Habit App - Esquema de Base de Datos para Supabase (PostgreSQL) v2
 -- Copia y pega ESTE ARCHIVO COMPLETO en el SQL Editor de tu proyecto Supabase.
--- Es seguro ejecutarlo varias veces (idempotente).
+-- Es seguro ejecutarlo varias veces (idempotente y no destructivo).
 -- =============================================================================
 
 -- Habilitar extensión pgcrypto por si gen_random_uuid() no estuviera activa
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- -----------------------------------------------------------------------------
--- 1. Tabla: courses (Cursos solo con nombre y color)
+-- 1. Tabla: institutions (Instituciones educativas)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.institutions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL CHECK (char_length(trim(name)) > 0),
+  short_name TEXT NOT NULL DEFAULT '',
+  term_label TEXT NOT NULL DEFAULT '',
+  color_hex TEXT NOT NULL DEFAULT '#4F46E5',
+  max_grade NUMERIC(6,2) NOT NULL DEFAULT 100 CHECK (max_grade > 0),
+  min_passing_grade NUMERIC(6,2) NOT NULL DEFAULT 70 CHECK (min_passing_grade >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_institutions_user_id ON public.institutions (user_id);
+
+ALTER TABLE public.institutions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view their own institutions" ON public.institutions;
+CREATE POLICY "Users can view their own institutions"
+  ON public.institutions FOR SELECT
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own institutions" ON public.institutions;
+CREATE POLICY "Users can insert their own institutions"
+  ON public.institutions FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own institutions" ON public.institutions;
+CREATE POLICY "Users can update their own institutions"
+  ON public.institutions FOR UPDATE
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own institutions" ON public.institutions;
+CREATE POLICY "Users can delete their own institutions"
+  ON public.institutions FOR DELETE
+  USING (auth.uid() = user_id);
+
+-- -----------------------------------------------------------------------------
+-- 2. Tabla: courses (Cursos con institución opcional y escala de calificación)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.courses (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  institution_id UUID NULL REFERENCES public.institutions(id) ON DELETE SET NULL,
   name TEXT NOT NULL CHECK (char_length(trim(name)) > 0),
   color_hex TEXT NOT NULL DEFAULT '#4F46E5',
+  max_grade NUMERIC(6,2) NOT NULL DEFAULT 100 CHECK (max_grade > 0),
+  min_passing_grade NUMERIC(6,2) NOT NULL DEFAULT 70 CHECK (min_passing_grade >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Migración no destructiva si la tabla ya existía desde la v1
+ALTER TABLE public.courses
+  ADD COLUMN IF NOT EXISTS institution_id UUID NULL REFERENCES public.institutions(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS max_grade NUMERIC(6,2) NOT NULL DEFAULT 100 CHECK (max_grade > 0),
+  ADD COLUMN IF NOT EXISTS min_passing_grade NUMERIC(6,2) NOT NULL DEFAULT 70 CHECK (min_passing_grade >= 0);
+
 CREATE INDEX IF NOT EXISTS idx_courses_user_id ON public.courses (user_id);
+CREATE INDEX IF NOT EXISTS idx_courses_institution_id ON public.courses (institution_id);
 
 ALTER TABLE public.courses ENABLE ROW LEVEL SECURITY;
 
@@ -44,23 +94,71 @@ CREATE POLICY "Users can delete their own courses"
   USING (auth.uid() = user_id);
 
 -- -----------------------------------------------------------------------------
--- 2. Tabla: deliverables (Entregables asociados a un curso)
+-- 3. Tabla: course_rubrics (Malla / rubros de evaluación por curso con %)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.course_rubrics (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  course_id UUID NOT NULL REFERENCES public.courses(id) ON DELETE CASCADE,
+  name TEXT NOT NULL CHECK (char_length(trim(name)) > 0),
+  weight_percent NUMERIC(5,2) NOT NULL CHECK (weight_percent > 0 AND weight_percent <= 100),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_course_rubrics_course_id ON public.course_rubrics (course_id);
+CREATE INDEX IF NOT EXISTS idx_course_rubrics_user_id ON public.course_rubrics (user_id);
+
+ALTER TABLE public.course_rubrics ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view their own course rubrics" ON public.course_rubrics;
+CREATE POLICY "Users can view their own course rubrics"
+  ON public.course_rubrics FOR SELECT
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own course rubrics" ON public.course_rubrics;
+CREATE POLICY "Users can insert their own course rubrics"
+  ON public.course_rubrics FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own course rubrics" ON public.course_rubrics;
+CREATE POLICY "Users can update their own course rubrics"
+  ON public.course_rubrics FOR UPDATE
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own course rubrics" ON public.course_rubrics;
+CREATE POLICY "Users can delete their own course rubrics"
+  ON public.course_rubrics FOR DELETE
+  USING (auth.uid() = user_id);
+
+-- -----------------------------------------------------------------------------
+-- 4. Tabla: deliverables (Entregables asociados a curso, rubro y nota opcional)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.deliverables (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
   course_id UUID NOT NULL REFERENCES public.courses(id) ON DELETE CASCADE,
+  rubric_id UUID NULL REFERENCES public.course_rubrics(id) ON DELETE SET NULL,
   title TEXT NOT NULL CHECK (char_length(trim(title)) > 0),
   description TEXT NOT NULL DEFAULT '',
   due_date DATE NOT NULL,
+  grade NUMERIC(6,2) NULL,
   is_completed BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Migración no destructiva si la tabla ya existía desde la v1
+ALTER TABLE public.deliverables
+  ADD COLUMN IF NOT EXISTS rubric_id UUID NULL REFERENCES public.course_rubrics(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS grade NUMERIC(6,2) NULL;
 
 CREATE INDEX IF NOT EXISTS idx_deliverables_user_due_date
   ON public.deliverables (user_id, due_date);
 CREATE INDEX IF NOT EXISTS idx_deliverables_course_id
   ON public.deliverables (course_id);
+CREATE INDEX IF NOT EXISTS idx_deliverables_rubric_id
+  ON public.deliverables (rubric_id);
 
 ALTER TABLE public.deliverables ENABLE ROW LEVEL SECURITY;
 
@@ -86,7 +184,7 @@ CREATE POLICY "Users can delete their own deliverables"
   USING (auth.uid() = user_id);
 
 -- -----------------------------------------------------------------------------
--- 3. Tabla: habits (Hábitos con meta diaria numérica y unidad)
+-- 5. Tabla: habits (Hábitos con meta diaria numérica y unidad)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.habits (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -124,7 +222,7 @@ CREATE POLICY "Users can delete their own habits"
   USING (auth.uid() = user_id);
 
 -- -----------------------------------------------------------------------------
--- 4. Tabla: habit_logs (Registro diario por hábito, único por habit_id y log_date)
+-- 6. Tabla: habit_logs (Registro diario por hábito, único por habit_id y log_date)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.habit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -162,7 +260,7 @@ CREATE POLICY "Users can delete their own habit logs"
   USING (auth.uid() = user_id);
 
 -- -----------------------------------------------------------------------------
--- 5. Tabla: pomodoro_sessions (Sesiones de enfoque vinculadas o libres)
+-- 7. Tabla: pomodoro_sessions (Sesiones de enfoque vinculadas o libres)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.pomodoro_sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
