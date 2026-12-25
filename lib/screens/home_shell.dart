@@ -5,11 +5,13 @@ import 'package:study_habit_app/providers/auth_provider.dart';
 import 'package:study_habit_app/providers/course_provider.dart';
 import 'package:study_habit_app/providers/habit_provider.dart';
 import 'package:study_habit_app/providers/pomodoro_provider.dart';
+import 'package:study_habit_app/providers/telegram_provider.dart';
 import 'package:study_habit_app/providers/theme_provider.dart';
 import 'package:study_habit_app/screens/courses_calendar_screen.dart';
 import 'package:study_habit_app/screens/dashboard_screen.dart';
 import 'package:study_habit_app/screens/habits_screen.dart';
 import 'package:study_habit_app/screens/pomodoro_screen.dart';
+import 'package:study_habit_app/widgets/telegram_reminders_sheet.dart';
 import 'package:study_habit_app/widgets/theme_picker_sheet.dart';
 
 /// Contenedor principal con navegación adaptativa:
@@ -63,6 +65,7 @@ class _HomeShellState extends State<HomeShell> {
       context.read<CourseProvider>().loadAll(),
       context.read<HabitProvider>().loadAll(),
       context.read<PomodoroProvider>().loadSessions(),
+      context.read<TelegramProvider>().loadAll(),
     ]);
   }
 
@@ -70,6 +73,7 @@ class _HomeShellState extends State<HomeShell> {
     context.read<CourseProvider>().clear();
     context.read<HabitProvider>().clear();
     context.read<PomodoroProvider>().clear();
+    context.read<TelegramProvider>().clear();
     await context.read<AuthProvider>().signOut();
   }
 
@@ -151,6 +155,14 @@ class _HomeShellState extends State<HomeShell> {
                                   : const Icon(Icons.sync_rounded),
                             ),
                             IconButton(
+                              tooltip: 'Telegram y recordatorios',
+                              onPressed: () =>
+                                  TelegramRemindersSheet.show(context),
+                              icon: const Icon(
+                                Icons.notifications_active_outlined,
+                              ),
+                            ),
+                            IconButton(
                               tooltip: 'Temas de apariencia ($themeLabel)',
                               onPressed: () => ThemePickerSheet.show(context),
                               icon: const Icon(Icons.palette_outlined),
@@ -201,6 +213,11 @@ class _HomeShellState extends State<HomeShell> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.sync_rounded),
+              ),
+              IconButton(
+                tooltip: 'Telegram y recordatorios',
+                onPressed: () => TelegramRemindersSheet.show(context),
+                icon: const Icon(Icons.notifications_active_outlined),
               ),
               IconButton(
                 tooltip: 'Temas de apariencia ($themeLabel)',

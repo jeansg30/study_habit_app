@@ -8,6 +8,7 @@ import 'package:study_habit_app/providers/auth_provider.dart';
 import 'package:study_habit_app/providers/course_provider.dart';
 import 'package:study_habit_app/providers/habit_provider.dart';
 import 'package:study_habit_app/providers/pomodoro_provider.dart';
+import 'package:study_habit_app/providers/telegram_provider.dart';
 import 'package:study_habit_app/providers/theme_provider.dart';
 import 'package:study_habit_app/screens/auth_screen.dart';
 import 'package:study_habit_app/screens/home_shell.dart';
@@ -68,6 +69,7 @@ class StudyHabitApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => CourseProvider(service)),
         ChangeNotifierProvider(create: (_) => HabitProvider(service)),
         ChangeNotifierProvider(create: (_) => PomodoroProvider(service)),
+        ChangeNotifierProvider(create: (_) => TelegramProvider(service)),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {

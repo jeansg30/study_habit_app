@@ -6,6 +6,8 @@ import 'package:study_habit_app/models/course.dart';
 import 'package:study_habit_app/models/course_evaluation_summary.dart';
 import 'package:study_habit_app/models/course_rubric.dart';
 import 'package:study_habit_app/models/deliverable.dart';
+import 'package:study_habit_app/models/reminder.dart';
+import 'package:study_habit_app/models/telegram_link.dart';
 
 void main() {
   testWidgets('Muestra pantalla de configuración cuando falta .env', (
@@ -107,5 +109,42 @@ void main() {
     // Para llegar a 70 faltan 54 puntos en el 80% restante => 67.5
     expect(summary.neededAverageToPass, closeTo(67.5, 0.001));
     expect(summary.isAtRisk, isFalse);
+  });
+
+  test('TelegramLink valida vinculación y expiración de código', () {
+    final unlinked = TelegramLink(
+      userId: 'u1',
+      linkCode: 'ABC234',
+      linkCodeExpiresAt: DateTime.now().add(const Duration(minutes: 10)),
+    );
+    expect(unlinked.isLinked, isFalse);
+    expect(unlinked.hasValidCode, isTrue);
+
+    final expired = unlinked.copyWith(
+      linkCodeExpiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+    );
+    expect(expired.hasValidCode, isFalse);
+
+    final linked = unlinked.copyWith(
+      telegramChatId: 123456789,
+      clearLinkCode: true,
+    );
+    expect(linked.isLinked, isTrue);
+    expect(linked.hasValidCode, isFalse);
+  });
+
+  test('Reminder detecta correctamente si está atrasado', () {
+    final now = DateTime.now();
+    final overdue = Reminder(
+      id: 'r1',
+      userId: 'u1',
+      title: 'Entregar ensayo',
+      notes: '',
+      remindAt: now.subtract(const Duration(hours: 1)),
+      isCompleted: false,
+      createdAt: now,
+    );
+    expect(overdue.isOverdue, isTrue);
+    expect(overdue.copyWith(isCompleted: true).isOverdue, isFalse);
   });
 }

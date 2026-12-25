@@ -296,3 +296,92 @@ DROP POLICY IF EXISTS "Users can delete their own pomodoro sessions" ON public.p
 CREATE POLICY "Users can delete their own pomodoro sessions"
   ON public.pomodoro_sessions FOR DELETE
   USING (auth.uid() = user_id);
+
+-- -----------------------------------------------------------------------------
+-- 8. Tabla: telegram_links (Vinculación del bot de Telegram y horarios)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.telegram_links (
+  user_id UUID PRIMARY KEY DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  telegram_chat_id BIGINT NULL UNIQUE,
+  telegram_username TEXT NOT NULL DEFAULT '',
+  link_code TEXT NULL UNIQUE,
+  link_code_expires_at TIMESTAMPTZ NULL,
+  timezone TEXT NOT NULL DEFAULT 'America/Costa_Rica',
+  morning_time TEXT NOT NULL DEFAULT '08:00',
+  evening_time TEXT NOT NULL DEFAULT '20:30',
+  deliverable_alert_days INTEGER[] NOT NULL DEFAULT ARRAY[3, 1, 0],
+  is_enabled BOOLEAN NOT NULL DEFAULT true,
+  last_morning_sent_date DATE NULL,
+  last_evening_sent_date DATE NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_telegram_links_chat_id
+  ON public.telegram_links (telegram_chat_id);
+CREATE INDEX IF NOT EXISTS idx_telegram_links_link_code
+  ON public.telegram_links (link_code);
+
+ALTER TABLE public.telegram_links ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view their own telegram link" ON public.telegram_links;
+CREATE POLICY "Users can view their own telegram link"
+  ON public.telegram_links FOR SELECT
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own telegram link" ON public.telegram_links;
+CREATE POLICY "Users can insert their own telegram link"
+  ON public.telegram_links FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own telegram link" ON public.telegram_links;
+CREATE POLICY "Users can update their own telegram link"
+  ON public.telegram_links FOR UPDATE
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own telegram link" ON public.telegram_links;
+CREATE POLICY "Users can delete their own telegram link"
+  ON public.telegram_links FOR DELETE
+  USING (auth.uid() = user_id);
+
+-- -----------------------------------------------------------------------------
+-- 9. Tabla: reminders (Recordatorios libres con fecha y hora para Telegram)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.reminders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL CHECK (char_length(trim(title)) > 0),
+  notes TEXT NOT NULL DEFAULT '',
+  remind_at TIMESTAMPTZ NOT NULL,
+  is_completed BOOLEAN NOT NULL DEFAULT false,
+  sent_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_reminders_user_remind_at
+  ON public.reminders (user_id, remind_at);
+CREATE INDEX IF NOT EXISTS idx_reminders_pending_due
+  ON public.reminders (is_completed, sent_at, remind_at);
+
+ALTER TABLE public.reminders ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view their own reminders" ON public.reminders;
+CREATE POLICY "Users can view their own reminders"
+  ON public.reminders FOR SELECT
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own reminders" ON public.reminders;
+CREATE POLICY "Users can insert their own reminders"
+  ON public.reminders FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own reminders" ON public.reminders;
+CREATE POLICY "Users can update their own reminders"
+  ON public.reminders FOR UPDATE
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own reminders" ON public.reminders;
+CREATE POLICY "Users can delete their own reminders"
+  ON public.reminders FOR DELETE
+  USING (auth.uid() = user_id);

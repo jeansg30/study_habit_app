@@ -6,6 +6,7 @@ import 'package:study_habit_app/models/course_evaluation_summary.dart';
 import 'package:study_habit_app/providers/course_provider.dart';
 import 'package:study_habit_app/providers/habit_provider.dart';
 import 'package:study_habit_app/providers/pomodoro_provider.dart';
+import 'package:study_habit_app/providers/telegram_provider.dart';
 import 'package:study_habit_app/providers/theme_provider.dart';
 import 'package:study_habit_app/widgets/course_progress_chart.dart';
 import 'package:study_habit_app/widgets/course_syllabus_sheet.dart';
@@ -16,6 +17,7 @@ import 'package:study_habit_app/widgets/institution_filter_bar.dart';
 import 'package:study_habit_app/widgets/kpi_card.dart';
 import 'package:study_habit_app/widgets/pomodoro_distribution_chart.dart';
 import 'package:study_habit_app/widgets/pomodoro_trend_chart.dart';
+import 'package:study_habit_app/widgets/telegram_reminders_sheet.dart';
 import 'package:study_habit_app/widgets/theme_picker_sheet.dart';
 
 /// Módulo 1: Dashboard dinámico con filtro por institución, 4 KPIs y 5 gráficas.
@@ -39,6 +41,9 @@ class DashboardScreen extends StatelessWidget {
     final pomodoroProvider = context.watch<PomodoroProvider>();
     final themeLabel = context.select<ThemeProvider, String>(
       (p) => p.selectedThemeLabel,
+    );
+    final telegramPending = context.select<TelegramProvider, int>(
+      (p) => p.pendingRemindersCount,
     );
 
     final statusCounts = courseProvider.deliverableStatusCounts;
@@ -156,14 +161,33 @@ class DashboardScreen extends StatelessWidget {
                       ),
                     ],
                   ),
-                  ActionChip(
-                    avatar: Icon(
-                      Icons.palette_outlined,
-                      size: 18,
-                      color: theme.colorScheme.primary,
-                    ),
-                    label: Text(themeLabel),
-                    onPressed: () => ThemePickerSheet.show(context),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ActionChip(
+                        avatar: Icon(
+                          Icons.send_outlined,
+                          size: 16,
+                          color: theme.colorScheme.primary,
+                        ),
+                        label: Text(
+                          telegramPending > 0
+                              ? 'Telegram ($telegramPending)'
+                              : 'Telegram',
+                        ),
+                        onPressed: () => TelegramRemindersSheet.show(context),
+                      ),
+                      ActionChip(
+                        avatar: Icon(
+                          Icons.palette_outlined,
+                          size: 18,
+                          color: theme.colorScheme.primary,
+                        ),
+                        label: Text(themeLabel),
+                        onPressed: () => ThemePickerSheet.show(context),
+                      ),
+                    ],
                   ),
                 ],
               ),

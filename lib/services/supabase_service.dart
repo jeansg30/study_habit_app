@@ -8,6 +8,8 @@ import 'package:study_habit_app/models/habit.dart';
 import 'package:study_habit_app/models/habit_log.dart';
 import 'package:study_habit_app/models/institution.dart';
 import 'package:study_habit_app/models/pomodoro_session.dart';
+import 'package:study_habit_app/models/reminder.dart';
+import 'package:study_habit_app/models/telegram_link.dart';
 
 /// Servicio centralizado para autenticación y operaciones CRUD en Supabase.
 class SupabaseService {
@@ -429,5 +431,142 @@ class SupabaseService {
         .select()
         .single();
     return PomodoroSession.fromMap(row);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bot de Telegram (vinculación y preferencias)
+  // ---------------------------------------------------------------------------
+
+  Future<TelegramLink?> fetchTelegramLink() async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('telegram_links')
+        .select()
+        .eq('user_id', userId)
+        .maybeSingle();
+    if (row == null) return null;
+    return TelegramLink.fromMap(row);
+  }
+
+  Future<TelegramLink> upsertTelegramSettings({
+    required String timezone,
+    required String morningTime,
+    required String eveningTime,
+    required List<int> deliverableAlertDays,
+    required bool isEnabled,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('telegram_links')
+        .upsert(
+          {
+            'user_id': userId,
+            'timezone': timezone,
+            'morning_time': morningTime,
+            'evening_time': eveningTime,
+            'deliverable_alert_days': deliverableAlertDays,
+            'is_enabled': isEnabled,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          onConflict: 'user_id',
+        )
+        .select()
+        .single();
+    return TelegramLink.fromMap(row);
+  }
+
+  Future<TelegramLink> saveTelegramLinkCode({
+    required String code,
+    required DateTime expiresAt,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('telegram_links')
+        .upsert(
+          {
+            'user_id': userId,
+            'link_code': code,
+            'link_code_expires_at': expiresAt.toUtc().toIso8601String(),
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          onConflict: 'user_id',
+        )
+        .select()
+        .single();
+    return TelegramLink.fromMap(row);
+  }
+
+  Future<TelegramLink> disconnectTelegram() async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('telegram_links')
+        .update({
+          'telegram_chat_id': null,
+          'telegram_username': '',
+          'link_code': null,
+          'link_code_expires_at': null,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('user_id', userId)
+        .select()
+        .single();
+    return TelegramLink.fromMap(row);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Recordatorios libres
+  // ---------------------------------------------------------------------------
+
+  Future<List<Reminder>> fetchReminders() async {
+    final userId = _requireUserId;
+    final rows = await _client
+        .from('reminders')
+        .select()
+        .eq('user_id', userId)
+        .order('remind_at', ascending: true);
+    return (rows as List<dynamic>)
+        .map((row) => Reminder.fromMap(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<Reminder> createReminder({
+    required String title,
+    required String notes,
+    required DateTime remindAt,
+  }) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('reminders')
+        .insert({
+          'user_id': userId,
+          'title': title.trim(),
+          'notes': notes.trim(),
+          'remind_at': remindAt.toUtc().toIso8601String(),
+          'is_completed': false,
+        })
+        .select()
+        .single();
+    return Reminder.fromMap(row);
+  }
+
+  Future<Reminder> updateReminder(Reminder reminder) async {
+    final userId = _requireUserId;
+    final row = await _client
+        .from('reminders')
+        .update(reminder.toUpdateMap())
+        .eq('id', reminder.id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+    return Reminder.fromMap(row);
+  }
+
+  Future<void> deleteReminder(String reminderId) async {
+    final userId = _requireUserId;
+    await _client
+        .from('reminders')
+        .delete()
+        .eq('id', reminderId)
+        .eq('user_id', userId);
   }
 }
