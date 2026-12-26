@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 import { parseUserIntentWithGemini } from "../_shared/gemini.ts";
 import {
+  addDaysIso,
   answerCallbackQuery,
   buildGradesView,
   buildHabitsView,
@@ -18,6 +19,7 @@ import {
   HabitRow,
   InstitutionRow,
   localDateTimeToUtcIso,
+  parseTimeToMinutes,
   ReminderRow,
   RubricRow,
   sendMessage,
@@ -314,6 +316,103 @@ async function handleLinkCommand(
   );
 }
 
+function cleanReminderTitle(raw: string): string {
+  const cleaned = raw
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,.:;\-]+/, "")
+    .replace(/^(que|de|sobre|para)\s+/i, "")
+    .replace(/[\s,.:;\-]+$/, "")
+    .trim();
+  if (!cleaned) return "";
+  return cleaned[0].toUpperCase() + cleaned.slice(1);
+}
+
+/**
+ * Parser local rápido para recordatorios en español (sin depender de IA).
+ * Soporta duraciones relativas ("en 10 minutos", "en 2 horas y 30 min")
+ * y horas con hoy/mañana ("mañana a las 10am", "hoy a las 6:30pm").
+ */
+function tryParseSpanishReminder(
+  text: string,
+  now: Date,
+  todayIso: string,
+  timeZone: string,
+): { title: string; utcIso: string } | null {
+  const trimmed = text.trim();
+  const triggerRegex =
+    /\b(recu[eé]rdame|av[ií]same|recordarme|recordatorio(?:\s+para)?)\b/i;
+  const triggerMatch = triggerRegex.exec(trimmed);
+  if (!triggerMatch) return null;
+
+  const afterTrigger = trimmed
+    .slice(triggerMatch.index + triggerMatch[0].length)
+    .trim();
+
+  // Patrón A: tiempo relativo ("en 10 minutos", "en 2 horas y 30 minutos")
+  const relRegex =
+    /\ben\s+(\d+)\s*(minutos?|mins?|m|horas?|hrs?|h)(?:\s*(?:y|,)?\s*(\d+)\s*(minutos?|mins?|m))?\b/i;
+  const relMatch = relRegex.exec(afterTrigger);
+  if (relMatch) {
+    const val1 = Number(relMatch[1]);
+    const unit1 = relMatch[2].toLowerCase();
+    let totalMinutes = unit1.startsWith("h") ? val1 * 60 : val1;
+    if (relMatch[3]) {
+      totalMinutes += Number(relMatch[3]);
+    }
+    if (Number.isFinite(totalMinutes) && totalMinutes > 0 && totalMinutes <= 60 * 24 * 30) {
+      const rest = (
+        afterTrigger.slice(0, relMatch.index) +
+        " " +
+        afterTrigger.slice(relMatch.index + relMatch[0].length)
+      ).trim();
+      const title = cleanReminderTitle(rest) || "Recordatorio";
+      const utcIso = new Date(now.getTime() + totalMinutes * 60_000).toISOString();
+      return { title, utcIso };
+    }
+  }
+
+  // Patrón B: hoy/mañana + hora ("mañana a las 10am", "hoy a las 6:30 pm", "a las 17:00")
+  const absRegex =
+    /(?:\b(hoy|ma[nñ]ana)\b\s+)?\ba\s+las?\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?\b/i;
+  const absMatch = absRegex.exec(afterTrigger);
+  if (absMatch) {
+    const dayWord = (absMatch[1] ?? "").toLowerCase();
+    let hour = Number(absMatch[2]);
+    const minute = absMatch[3] ? Number(absMatch[3]) : 0;
+    const ampm = (absMatch[4] ?? "").replace(/[.\s]/g, "").toLowerCase();
+
+    if (ampm === "pm" && hour < 12) hour += 12;
+    if (ampm === "am" && hour === 12) hour = 0;
+
+    if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      let targetIso = todayIso;
+      if (dayWord.startsWith("ma")) {
+        targetIso = addDaysIso(todayIso, 1);
+      } else if (!dayWord) {
+        const nowMinutes = getLocalParts(now, timeZone).minutesOfDay;
+        const targetMinutes = parseTimeToMinutes(
+          `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+        );
+        if (targetMinutes <= nowMinutes) {
+          targetIso = addDaysIso(todayIso, 1);
+        }
+      }
+
+      const hhmm = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+      const utcIso = localDateTimeToUtcIso(`${targetIso}T${hhmm}`, timeZone);
+      const rest = (
+        afterTrigger.slice(0, absMatch.index) +
+        " " +
+        afterTrigger.slice(absMatch.index + absMatch[0].length)
+      ).trim();
+      const title = cleanReminderTitle(rest) || "Recordatorio";
+      return { title, utcIso };
+    }
+  }
+
+  return null;
+}
+
 function tryQuickHabitShortcut(
   text: string,
   habits: HabitRow[],
@@ -525,6 +624,38 @@ async function handleTextMessage(message: Record<string, unknown>) {
     return;
   }
 
+  // Atajo local instantáneo para recordatorios en español (sin depender de picos de IA)
+  const localReminder = tryParseSpanishReminder(
+    text,
+    new Date(),
+    localNow.isoDate,
+    tz,
+  );
+  if (localReminder) {
+    const { data: created } = await supabase
+      .from("reminders")
+      .insert({
+        user_id: link.user_id,
+        title: localReminder.title,
+        remind_at: localReminder.utcIso,
+      })
+      .select()
+      .single();
+    await sendMessage(
+      BOT_TOKEN,
+      chatId,
+      `⏰ <b>Recordatorio programado</b>\n• ${escapeHtml(localReminder.title)}\n• 🕒 ${formatTimeLocal(localReminder.utcIso, tz)}`,
+      created
+        ? {
+          inline_keyboard: [
+            [{ text: "✅ Marcar hecho", callback_data: `rem:done:${created.id}` }],
+          ],
+        }
+        : undefined,
+    );
+    return;
+  }
+
   // Lenguaje natural con Gemini API (si GEMINI_API_KEY está configurada)
   const intent = await parseUserIntentWithGemini({
     text,
@@ -543,7 +674,7 @@ async function handleTextMessage(message: Record<string, unknown>) {
       BOT_TOKEN,
       chatId,
       GEMINI_API_KEY
-        ? "No pude entender ese mensaje. Prueba con /ayuda para ver los comandos."
+        ? "La IA estuvo temporalmente saturada y no pude procesar ese mensaje. Intenta de nuevo en unos segundos o usa /ayuda (ej. <code>/recordar 2026-12-26 10:00 Título</code>)."
         : "El modo de lenguaje natural (Gemini) no está activado aún.\n\nUsa comandos como /hoy, /habitos, /semana, /recordar o atajos como <code>+1 agua</code>.",
     );
     return;
@@ -700,21 +831,26 @@ async function handleTextMessage(message: Record<string, unknown>) {
     }
     case "create_reminder": {
       const title = (intent.title ?? "").trim();
+      const relMin = Number(intent.relative_minutes ?? 0);
       const localDt = (intent.remind_at_local ?? "").trim();
-      if (!title || !localDt) {
+      if (!title || (!(relMin > 0) && !localDt)) {
         await sendMessage(
           BOT_TOKEN,
           chatId,
-          "¿Qué te recuerdo y para qué día/hora? Ej: <i>\"Recuérdame entregar el ensayo mañana a las 5pm\"</i>",
+          "¿Qué te recuerdo y para qué día/hora? Ej: <i>\"Recuérdame en 10 minutos revisar el horno\"</i> o <i>\"mañana a las 10am\"</i>.",
         );
         return;
       }
       let utcIso: string;
-      try {
-        utcIso = localDateTimeToUtcIso(localDt, tz);
-      } catch {
-        await sendMessage(BOT_TOKEN, chatId, "No pude interpretar la fecha/hora del recordatorio.");
-        return;
+      if (relMin > 0 && Number.isFinite(relMin)) {
+        utcIso = new Date(Date.now() + Math.round(relMin) * 60_000).toISOString();
+      } else {
+        try {
+          utcIso = localDateTimeToUtcIso(localDt, tz);
+        } catch {
+          await sendMessage(BOT_TOKEN, chatId, "No pude interpretar la fecha/hora del recordatorio.");
+          return;
+        }
       }
       const { data: created } = await supabase
         .from("reminders")
